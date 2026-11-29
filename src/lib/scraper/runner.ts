@@ -1,10 +1,8 @@
 import db from "@/lib/db";
 import type { Automation } from "@/models/automation.model";
 import { resolveAtsProvider } from "./ats/registry";
-import { AiProvider } from "@/models/ai.model";
 import { automationLogger } from "@/lib/automation-logger";
-import { PROVIDER_VERIFIERS } from "@/lib/ai/provider-registry.server";
-import { getOllamaBaseUrl } from "@/actions/apiKey.actions";
+import { checkLocalProviderReachable } from "@/lib/ai/provider-registry.server";
 import { log, withSpan } from "@/lib/telemetry";
 import type { ResumeWithSections, RunnerResult } from "./automation-run/types";
 import { getUserAiSettings } from "./automation-run/aiSettings";
@@ -140,14 +138,15 @@ async function runAutomationTraced(
     // Checked here (not just in the manual /run route) so scheduled/cron
     // runs also fail fast instead of silently completing with 0 matches.
     const aiSettings = await getUserAiSettings(automation.userId);
-    if (aiSettings.provider === AiProvider.OLLAMA) {
-      const ollamaCheck = await PROVIDER_VERIFIERS.ollama(
-        await getOllamaBaseUrl(automation.userId),
+    {
+      const localCheck = await checkLocalProviderReachable(
+        aiSettings.provider,
+        automation.userId,
       );
-      if (!ollamaCheck.success) {
+      if (!localCheck.success) {
         const message =
-          ollamaCheck.error ||
-          "Ollama is not available. Please make sure Ollama is running.";
+          localCheck.error ||
+          "The configured local model server is not available.";
         automationLogger.log(automation.id, "error", message);
         automationLogger.endRun(automation.id);
 

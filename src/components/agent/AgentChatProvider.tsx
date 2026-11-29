@@ -32,7 +32,8 @@ import {
   saveChatConversation,
 } from "@/actions/agentChat.actions";
 import { getUserSettings } from "@/actions/userSettings.actions";
-import { checkOllamaConnection } from "@/utils/ai.utils";
+import { checkLocalProviderConnection } from "@/utils/ai.utils";
+import { isLocalProvider } from "@/lib/ai/provider-registry";
 import { AiProvider } from "@/models/ai.model";
 import {
   AGENT_NESTED_STREAM_PART_TYPE,
@@ -245,17 +246,19 @@ function useAgentChatValue(initialMessages: UIMessage[]) {
       return;
     }
 
-    if (provider !== AiProvider.OLLAMA) {
+    // Only a locally-hosted runtime can be "down"; for a hosted provider the
+    // request itself is the only meaningful check.
+    if (!isLocalProvider(provider)) {
       setPreflight({ checked: true, ok: true, provider, model: ai.model });
       return;
     }
-    const result = await checkOllamaConnection(provider);
+    const result = await checkLocalProviderConnection(provider);
     setPreflight({
       checked: true,
       ok: result.isConnected,
       error: result.isConnected
         ? undefined
-        : (result.error ?? "Ollama is not reachable."),
+        : (result.error ?? "The local model server is not reachable."),
       provider,
       model: ai.model,
     });

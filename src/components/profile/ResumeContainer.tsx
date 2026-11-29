@@ -65,9 +65,8 @@ function ResumeContainer({
     importTruncated,
     unrecognizedSections,
     importMode,
-    aiModel,
     aiReady,
-    ollamaConnected,
+    localServerConnected,
     connectionError,
     isStructuring,
     handleAcceptCard,
@@ -236,8 +235,7 @@ function ResumeContainer({
       {/* STRUCTURE WITH AI BUTTON (empty imported resume, AI available) */}
       {showStructureWithAI && (
         <StructureWithAiCard
-          aiModel={aiModel}
-          ollamaConnected={ollamaConnected}
+          localServerConnected={localServerConnected}
           connectionError={connectionError}
           isStructuring={isStructuring}
           onStructure={handleStructureWithAI}

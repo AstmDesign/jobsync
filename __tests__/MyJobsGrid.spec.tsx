@@ -44,6 +44,7 @@ function renderGrid(jobs: JobResponse[]) {
       jobs={jobs}
       jobStatuses={mockStatuses}
       deleteJob={deleteJob}
+      deleteJobs={vi.fn()}
       editJob={vi.fn()}
       onChangeJobStatus={vi.fn()}
       onAddNote={vi.fn()}

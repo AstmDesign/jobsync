@@ -7,19 +7,21 @@ import {
   OpenaiModel,
   DeepseekModel,
   GeminiModel,
+  LLAMA_FALLBACK_MODEL,
 } from "@/models/ai.model";
 import {
   defaultUserSettings,
   type AiSettings,
 } from "@/models/userSettings.model";
+import { isLocalProvider } from "@/lib/ai/provider-registry";
 
-// Ollama serializes on the GPU, so it must process matches one at a time;
-// other providers can fan out concurrently.
+// A local runtime serializes on the one GPU it has, so fanning out just queues
+// the requests inside the server and risks its context/slot limits. Match one
+// at a time there; hosted providers can fan out.
 export function getAutomationMatchLimit(provider: AiProvider) {
-  const concurrency =
-    provider === AiProvider.OLLAMA
-      ? 1
-      : APP_CONSTANTS.AUTOMATION_MATCH_CONCURRENCY;
+  const concurrency = isLocalProvider(provider)
+    ? 1
+    : APP_CONSTANTS.AUTOMATION_MATCH_CONCURRENCY;
   return pLimit(concurrency);
 }
 
@@ -27,6 +29,8 @@ export function getDefaultModelForProvider(provider: AiProvider): string {
   switch (provider) {
     case AiProvider.OLLAMA:
       return OllamaModel.LLAMA3_2;
+    case AiProvider.LLAMA:
+      return LLAMA_FALLBACK_MODEL;
     case AiProvider.OPENAI:
       return OpenaiModel.GPT4O_MINI;
     case AiProvider.DEEPSEEK:

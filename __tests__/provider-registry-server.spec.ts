@@ -7,6 +7,10 @@ vi.mock("@ai-sdk/deepseek", () => ({ createDeepSeek: vi.fn() }));
 vi.mock("@ai-sdk/google", () => ({ createGoogleGenerativeAI: vi.fn() }));
 vi.mock("ollama-ai-provider-v2", () => ({ createOllama: vi.fn() }));
 
+// checkLocalProviderReachable pulls this in, which would otherwise instantiate
+// a Prisma client at import time.
+vi.mock("@/lib/api-key-resolver", () => ({ resolveApiKey: vi.fn() }));
+
 import { createOpenAI } from "@ai-sdk/openai";
 import {
   PROVIDER_FACTORIES,

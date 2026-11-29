@@ -16,6 +16,8 @@ export interface AiModel {
 // Provider enum - extensible for future providers
 export enum AiProvider {
   OLLAMA = "ollama",
+  // Any local OpenAI-compatible server (llama.cpp, LM Studio, vLLM).
+  LLAMA = "llama",
   OPENAI = "openai",
   DEEPSEEK = "deepseek",
   GEMINI = "gemini",
@@ -27,6 +29,13 @@ export enum OllamaModel {
   LLAMA3_1 = "llama3.1",
   LLAMA3_2 = "llama3.2",
 }
+
+// Local OpenAI-compatible servers don't agree on model ids: llama.cpp's
+// llama-server ignores the field and serves whatever weights it was started
+// with, while LM Studio echoes the loaded file name. "local-model" is LM
+// Studio's documented stand-in and llama.cpp accepts any string, so it is the
+// safest fallback when the user hasn't picked a model in Settings.
+export const LLAMA_FALLBACK_MODEL = "local-model";
 
 export enum OpenaiModel {
   GPT3_5 = "gpt-3.5-turbo",

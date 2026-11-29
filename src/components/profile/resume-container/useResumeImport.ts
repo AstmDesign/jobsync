@@ -7,7 +7,8 @@ import { resolveImportCard } from "@/actions/resumeImport.actions";
 import { getUserSettings } from "@/actions/userSettings.actions";
 import { AiModel, defaultModel } from "@/models/ai.model";
 import type { Resume } from "@/models/profile.model";
-import { checkOllamaConnection } from "@/utils/ai.utils";
+import { checkLocalProviderConnection } from "@/utils/ai.utils";
+import { isLocalProvider } from "@/lib/ai/provider-registry";
 import { streamResumeImport } from "@/utils/resumeImportStream.utils";
 import {
   buildPendingCards,
@@ -32,9 +33,11 @@ export function useResumeImport(resume: Resume) {
   // AI availability for "Structure with AI" button
   const [aiModel, setAiModel] = useState<AiModel>(defaultModel);
   const [aiReady, setAiReady] = useState(false);
-  const [ollamaConnected, setOllamaConnected] = useState<boolean | null>(
-    null,
-  );
+  // null until a local provider's check answers, and stays null for a hosted
+  // provider — only false means "the server on this machine is down".
+  const [localServerConnected, setLocalServerConnected] = useState<
+    boolean | null
+  >(null);
   const [connectionError, setConnectionError] = useState<string>("");
   // Plain boolean (not useTransition): streaming fires rapid state updates that
   // must not run as interruptible transition renders.
@@ -159,14 +162,16 @@ export function useResumeImport(resume: Resume) {
           };
           setAiModel(model);
           setAiReady(true);
-          if (model.provider === "ollama") {
-            setOllamaConnected(null);
+          // Only a local runtime can be down; a hosted provider is left in
+          // the "unknown" state the button treats as ready.
+          if (isLocalProvider(model.provider)) {
+            setLocalServerConnected(null);
             setConnectionError("");
-            checkOllamaConnection(model.provider).then((result) => {
-              setOllamaConnected(result.isConnected);
+            checkLocalProviderConnection(model.provider).then((result) => {
+              setLocalServerConnected(result.isConnected);
               if (!result.isConnected) {
                 setConnectionError(
-                  result.error || "Ollama is not reachable.",
+                  result.error || "The local model server is not reachable.",
                 );
               }
             });
@@ -215,7 +220,7 @@ export function useResumeImport(resume: Resume) {
     importMode,
     aiModel,
     aiReady,
-    ollamaConnected,
+    localServerConnected,
     connectionError,
     isStructuring,
     handleAcceptCard,

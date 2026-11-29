@@ -1,4 +1,10 @@
-export type ApiKeyProvider = "openai" | "deepseek" | "openrouter" | "ollama";
+export type ApiKeyProvider =
+  | "openai"
+  | "deepseek"
+  | "openrouter"
+  | "ollama"
+  | "llama"
+  | "gemini";
 
 export interface ApiKeyRecord {
   id: string;

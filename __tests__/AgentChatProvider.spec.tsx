@@ -37,7 +37,7 @@ vi.mock("@/actions/userSettings.actions", () => ({
   })),
 }));
 vi.mock("@/utils/ai.utils", () => ({
-  checkOllamaConnection: vi.fn(async () => ({ isConnected: true })),
+  checkLocalProviderConnection: vi.fn(async () => ({ isConnected: true })),
 }));
 
 import {
@@ -51,7 +51,7 @@ import {
   saveChatConversation,
 } from "@/actions/agentChat.actions";
 import { getUserSettings } from "@/actions/userSettings.actions";
-import { checkOllamaConnection } from "@/utils/ai.utils";
+import { checkLocalProviderConnection } from "@/utils/ai.utils";
 
 function Probe() {
   const c = useAgentChat();
@@ -352,8 +352,8 @@ describe("AgentChatProvider", () => {
     expect(screen.getByTestId("composer-nonce").textContent).toBe("1");
   });
 
-  it("preflights Ollama on open and reports a failure", async () => {
-    (checkOllamaConnection as any).mockResolvedValue({
+  it("preflights the local provider on open and reports a failure", async () => {
+    (checkLocalProviderConnection as any).mockResolvedValue({
       isConnected: false,
       error: "Ollama is not reachable.",
     });
@@ -364,7 +364,7 @@ describe("AgentChatProvider", () => {
     expect(screen.getByTestId("state").textContent).toMatch(/false$/);
   });
 
-  it("fails the preflight when no model is configured, without probing Ollama", async () => {
+  it("fails the preflight when no model is configured, without probing the server", async () => {
     (getUserSettings as any).mockResolvedValue({
       success: true,
       data: { settings: { ai: { provider: "ollama", model: undefined } } },
@@ -374,7 +374,39 @@ describe("AgentChatProvider", () => {
       await userEvent.click(screen.getByText("open"));
     });
     expect(screen.getByTestId("state").textContent).toMatch(/false$/);
-    expect(checkOllamaConnection).not.toHaveBeenCalled();
+    expect(checkLocalProviderConnection).not.toHaveBeenCalled();
+  });
+
+  // A second local runtime must be probed exactly like Ollama — the preflight
+  // keys off the registry's "local" category, not a hardcoded provider id.
+  it("preflights a non-Ollama local provider too", async () => {
+    (getUserSettings as any).mockResolvedValue({
+      success: true,
+      data: { settings: { ai: { provider: "llama", model: "local-model" } } },
+    });
+    (checkLocalProviderConnection as any).mockResolvedValue({
+      isConnected: false,
+      error: "Llama server is not responding.",
+    });
+    setup();
+    await act(async () => {
+      await userEvent.click(screen.getByText("open"));
+    });
+    expect(checkLocalProviderConnection).toHaveBeenCalledWith("llama");
+    expect(screen.getByTestId("state").textContent).toMatch(/false$/);
+  });
+
+  // Hosted providers have nothing to probe: the request itself is the check.
+  it("does not probe a hosted provider", async () => {
+    (getUserSettings as any).mockResolvedValue({
+      success: true,
+      data: { settings: { ai: { provider: "openai", model: "gpt-4o-mini" } } },
+    });
+    setup();
+    await act(async () => {
+      await userEvent.click(screen.getByText("open"));
+    });
+    expect(checkLocalProviderConnection).not.toHaveBeenCalled();
   });
 
   it("puts the page context in the request body", () => {

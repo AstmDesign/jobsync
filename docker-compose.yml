@@ -14,6 +14,14 @@ services:
       - AUTH_TRUST_HOST=${AUTH_TRUST_HOST:-true}
       - TZ=${TZ:-America/Edmonton}
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      # Local OpenAI-compatible server (llama.cpp, LM Studio, vLLM). The
+      # registry default is 127.0.0.1, which inside the container means the
+      # container — so it has to be overridden with the host gateway here.
+      - LLAMA_BASE_URL=${LLAMA_BASE_URL:-http://host.docker.internal:8888/v1}
+      # Only needed if the server was started with --api-key; local runtimes
+      # ignore Authorization, but the OpenAI SDK won't build a client without
+      # some key, so it falls back to a placeholder.
+      - LLAMA_API_KEY=${LLAMA_API_KEY:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}

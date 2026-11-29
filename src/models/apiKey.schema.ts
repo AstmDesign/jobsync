@@ -1,8 +1,16 @@
 import { z } from "zod";
 
 export const apiKeySaveSchema = z.object({
-  provider: z.enum(["openai", "deepseek", "openrouter", "ollama", "gemini"]),
-  key: z.string().min(1, "API key is required"),
+  provider: z.enum([
+    "openai",
+    "deepseek",
+    "openrouter",
+    "ollama",
+    "llama",
+    "gemini",
+  ]),
+  // Also carries a base URL for the local providers, hence the generic message.
+  key: z.string().min(1, "A value is required"),
   label: z.string().optional(),
   sensitive: z.boolean().default(true),
 });

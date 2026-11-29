@@ -36,26 +36,34 @@ import type {
   ApiKeyProvider,
 } from "@/models/apiKey.model";
 import { getAiProviders } from "@/lib/ai/provider-registry";
-import { AiProvider } from "@/models/ai.model";
-import { checkOllamaConnection } from "@/utils/ai.utils";
+import { checkLocalProviderConnection } from "@/utils/ai.utils";
 
 interface ProviderConfig {
   id: ApiKeyProvider;
   name: string;
+  shortName: string;
   placeholder: string;
   inputType: "password" | "text";
   description: string;
   sensitive: boolean;
+  isBaseUrl: boolean;
+  // Runs on this machine, so the card gets a running/not-running indicator.
+  isLocal: boolean;
 }
 
 const PROVIDERS: ProviderConfig[] = getAiProviders().map((entry) => ({
   id: entry.id as ApiKeyProvider,
   name: entry.displayName,
+  shortName: entry.shortName ?? entry.displayName,
   placeholder: entry.keyConfig.placeholder,
   inputType: entry.keyConfig.inputType,
   description: entry.keyConfig.description,
   sensitive: entry.keyConfig.sensitive,
+  isBaseUrl: entry.credentialType === "base-url",
+  isLocal: entry.category === "local",
 }));
+
+const LOCAL_PROVIDERS = PROVIDERS.filter((p) => p.isLocal);
 
 function ApiKeySettings() {
   const [keys, setKeys] = useState<ApiKeyClientResponse[]>([]);
@@ -69,20 +77,29 @@ function ApiKeySettings() {
   const [inputValue, setInputValue] = useState("");
   const [verifying, setVerifying] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
-  const [ollamaConnected, setOllamaConnected] = useState<boolean | null>(null);
-  const [ollamaChecking, setOllamaChecking] = useState(false);
+  // Keyed by provider id rather than a single pair of ollama flags, so each
+  // local runtime's card reports its own server independently.
+  const [localConnected, setLocalConnected] = useState<
+    Record<string, boolean | null>
+  >({});
+  const [localChecking, setLocalChecking] = useState<Record<string, boolean>>(
+    {},
+  );
 
-  const recheckOllamaConnection = async () => {
-    setOllamaChecking(true);
-    const result = await checkOllamaConnection(AiProvider.OLLAMA);
-    setOllamaConnected(result.isConnected);
-    setOllamaChecking(false);
+  const recheckLocalProvider = async (providerId: string) => {
+    setLocalChecking((prev) => ({ ...prev, [providerId]: true }));
+    const result = await checkLocalProviderConnection(providerId);
+    setLocalConnected((prev) => ({
+      ...prev,
+      [providerId]: result.isConnected,
+    }));
+    setLocalChecking((prev) => ({ ...prev, [providerId]: false }));
   };
 
   useEffect(() => {
     fetchKeys();
     getDefaultOllamaBaseUrl().then(setDefaultOllamaUrl);
-    recheckOllamaConnection();
+    LOCAL_PROVIDERS.forEach((p) => void recheckLocalProvider(p.id));
   }, []);
 
   const fetchKeys = async () => {
@@ -101,11 +118,6 @@ function ApiKeySettings() {
 
   const getKeyForProvider = (provider: ApiKeyProvider) =>
     keys.find((k) => k.provider === provider);
-
-  const isBaseUrlProvider = (providerId: string) => {
-    const entry = getAiProviders().find((e) => e.id === providerId);
-    return entry?.credentialType === "base-url";
-  };
 
   const handleVerifyAndSave = async (provider: ApiKeyProvider) => {
     if (!inputValue.trim()) return;
@@ -135,6 +147,9 @@ function ApiKeySettings() {
         setEditingProvider(null);
         setInputValue("");
         await fetchKeys();
+        // The badge above reflects the URL just saved, so re-check against it
+        // rather than leaving the old server's verdict on screen.
+        if (providerConfig?.isLocal) void recheckLocalProvider(provider);
       } else {
         toastError(saveResult.message || "Failed to save API key", "Save failed");
       }
@@ -199,7 +214,13 @@ function ApiKeySettings() {
         {PROVIDERS.map((provider) => {
           const existingKey = getKeyForProvider(provider.id);
           const isEditing = editingProvider === provider.id;
-          const isBaseUrl = isBaseUrlProvider(provider.id);
+          const isBaseUrl = provider.isBaseUrl;
+          // Ollama's default comes from the server env var; every other
+          // base-url provider falls back to its registry placeholder.
+          const defaultUrl =
+            provider.id === "ollama" ? defaultOllamaUrl : provider.placeholder;
+          const connected = localConnected[provider.id] ?? null;
+          const checking = localChecking[provider.id] ?? false;
 
           return (
             <Card key={provider.id}>
@@ -211,7 +232,7 @@ function ApiKeySettings() {
                       {provider.description}
                       {isBaseUrl && (
                         <span className="block text-xs text-muted-foreground/70 mt-0.5">
-                          Default: {provider.id === "ollama" ? defaultOllamaUrl : provider.placeholder}
+                          Default: {defaultUrl}
                         </span>
                       )}
                     </CardDescription>
@@ -228,33 +249,33 @@ function ApiKeySettings() {
                   )}
                 </div>
               </CardHeader>
-              {provider.id === "ollama" && (
+              {provider.isLocal && (
                 <div className="px-6 pb-3">
                   <div className="flex items-center gap-2">
-                    {ollamaChecking ? (
+                    {checking ? (
                       <div className="flex items-center gap-1 text-muted-foreground text-sm">
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         <span>Checking...</span>
                       </div>
-                    ) : ollamaConnected === true ? (
+                    ) : connected === true ? (
                       <div className="flex items-center gap-1 text-green-600 text-sm">
                         <CheckCircle className="h-3.5 w-3.5 shrink-0" />
-                        <span>Ollama is running</span>
+                        <span>{provider.shortName} is running</span>
                       </div>
-                    ) : ollamaConnected === false ? (
+                    ) : connected === false ? (
                       <div className="flex items-center gap-1 text-red-600 text-sm">
                         <XCircle className="h-3.5 w-3.5 shrink-0" />
-                        <span>Ollama is not running</span>
+                        <span>{provider.shortName} is not running</span>
                       </div>
                     ) : null}
                     <Button
                       size="sm"
                       variant="ghost"
                       className="h-6 w-6 p-0"
-                      onClick={recheckOllamaConnection}
-                      disabled={ollamaChecking}
+                      onClick={() => recheckLocalProvider(provider.id)}
+                      disabled={checking}
                     >
-                      <RefreshCw className={`h-3.5 w-3.5 ${ollamaChecking ? "animate-spin" : ""}`} />
+                      <RefreshCw className={`h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`} />
                     </Button>
                   </div>
                 </div>
@@ -269,11 +290,7 @@ function ApiKeySettings() {
                       <Input
                         id={`key-${provider.id}`}
                         type={provider.inputType}
-                        placeholder={
-                          isBaseUrl && provider.id === "ollama"
-                            ? defaultOllamaUrl
-                            : provider.placeholder
-                        }
+                        placeholder={isBaseUrl ? defaultUrl : provider.placeholder}
                         value={inputValue}
                         onChange={(e) => setInputValue(e.target.value)}
                         className="mt-1"

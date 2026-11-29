@@ -99,7 +99,18 @@ export async function GET() {
       });
     }
 
-    return NextResponse.json(payload);
+    // llama.cpp's router lists every model in its models_dir and marks which
+    // one is resident (status.value === "loaded"). Asking for an unloaded one
+    // works — the router swaps it in — but that is a multi-minute stall on a
+    // large quant, so the resident model goes to the top of the picker.
+    // Plain llama-server and LM Studio have no status field; the sort is a
+    // no-op there.
+    const loadedFirst = [...payload.data].sort((a: any, b: any) => {
+      const score = (m: any) => (m?.status?.value === "loaded" ? 0 : 1);
+      return score(a) - score(b);
+    });
+
+    return NextResponse.json({ ...payload, data: loadedFirst });
   } catch (error) {
     log.warn("Llama server unreachable", {
       provider: "llama",

@@ -128,6 +128,39 @@ describe("GET /api/ai/llama/models", () => {
     expect(await res.json()).toEqual({ data: [{ id: "llama-3.1-8b.gguf" }] });
   });
 
+  // llama.cpp's router lists its whole models_dir; picking an unloaded model
+  // makes the first request stall while the router swaps it in.
+  it("puts the currently loaded model first", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        object: "list",
+        data: [
+          { id: "DeepSeek-R1-70B", status: { value: "unloaded" } },
+          { id: "Qwen3.5-9B-Q4_K_M", status: { value: "loaded" } },
+          { id: "Qwen3-Coder-30B", status: { value: "unloaded" } },
+        ],
+      }),
+    }) as any;
+
+    const data = (await (await GET()).json()) as any;
+
+    expect(data.data[0].id).toBe("Qwen3.5-9B-Q4_K_M");
+    expect(data.data).toHaveLength(3);
+    expect(data.object).toBe("list");
+  });
+
+  it("leaves the order alone when no model reports a status", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ data: [{ id: "a" }, { id: "b" }] }),
+    }) as any;
+
+    const data = (await (await GET()).json()) as any;
+
+    expect(data.data.map((m: any) => m.id)).toEqual(["a", "b"]);
+  });
+
   it("does not consult /props when the server returns a real list", async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,

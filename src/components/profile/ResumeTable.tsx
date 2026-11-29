@@ -41,6 +41,32 @@ import {
   warnInsufficientResumeSections,
 } from "@/utils/resumeSections.utils";
 
+// Spells out the two things a user can't infer from "are you sure?": that the
+// jobs survive (only the link to them goes), and that the default pointer is
+// about to be cleared.
+function deleteDescription(doc?: ProfileDocument): string | undefined {
+  if (!doc) return undefined;
+
+  const label = doc.type === "resume" ? "resume" : "cover letter";
+  const parts: string[] = [];
+
+  if (doc.isDefault) {
+    parts.push(
+      "This is your default resume. Deleting it will leave you without a default until you set another.",
+    );
+  }
+  if (doc.jobCount > 0) {
+    parts.push(
+      `${doc.jobCount} job${doc.jobCount === 1 ? "" : "s"} reference this ${label}. ` +
+        `Those jobs are kept — they just stop pointing at it, and any match score they already have stays as it is.`,
+    );
+  }
+  if (parts.length === 0) return undefined;
+
+  parts.push("This action cannot be undone.");
+  return parts.join(" ");
+}
+
 type DocumentTableProps = {
   documents: ProfileDocument[];
   editResume: (doc: ProfileDocument) => void;
@@ -121,11 +147,12 @@ function DocumentTable({
 
   const deleteDocument = async (doc: ProfileDocument) => {
     if (!doc.id) return;
-    if (doc.jobCount > 0) {
-      const label = doc.type === "resume" ? "resume" : "cover letter";
-      return toastError(`Number of jobs using ${label} must be 0!`);
-    }
 
+    // No jobCount gate any more. Both Job.resumeId and Job.coverLetterId are
+    // ON DELETE SET NULL, so deleting a document unlinks it from its jobs and
+    // leaves every job row intact — there is nothing to protect the user from,
+    // and the old block made any resume an automation had ever matched against
+    // permanently undeletable. The confirm dialog says what will happen.
     const { success, message } =
       doc.type === "resume"
         ? await deleteResumeById(doc.id)
@@ -290,11 +317,7 @@ function DocumentTable({
         open={alertOpen}
         onOpenChange={setAlertOpen}
         onDelete={() => deleteDocument(documentToDelete!)}
-        alertDescription={
-          documentToDelete?.isDefault
-            ? "This is your default resume. Deleting it will leave you without a default until you set another. This action cannot be undone."
-            : undefined
-        }
+        alertDescription={deleteDescription(documentToDelete)}
       />
       <DeleteAlertDialog
         pageTitle="resume"

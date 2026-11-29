@@ -49,11 +49,63 @@ export const resumeListSelect = {
   title: true,
   _count: {
     select: {
+      // Deliberately NOT the "Jobs" column in the profile table. This counts
+      // only the JobAttachedResume relation; see getResumeJobCounts below for
+      // why that under-reports, and what the UI uses instead.
       Job: true,
       ResumeSections: true,
     },
   },
 } as const;
+
+// A resume is used by a job in two independent ways: it can be manually
+// attached for applying (Job.resumeId) or it can be the CV a match score was
+// produced against (Job.matchResumeId). An automation only ever sets the
+// latter — it never touches resumeId — so counting the attached relation alone
+// reported 0 for every resume whose jobs all came from automations, which is
+// most of them.
+//
+// Grouping by both columns in one query keeps this to a single round trip and
+// makes the overlap exact: a job that is both attached to and matched against
+// the same resume is one job, not two. The group set is bounded by the number
+// of distinct (resumeId, matchResumeId) pairs, so it stays tiny regardless of
+// how many jobs the user has.
+export const getResumeJobCounts = async (
+  resumeIds: string[],
+): Promise<Map<string, number>> => {
+  const counts = new Map<string, number>(resumeIds.map((id) => [id, 0]));
+  if (resumeIds.length === 0) return counts;
+
+  const groups = await prisma.job.groupBy({
+    by: ["resumeId", "matchResumeId"],
+    where: {
+      OR: [
+        { resumeId: { in: resumeIds } },
+        { matchResumeId: { in: resumeIds } },
+      ],
+    },
+    _count: { _all: true },
+  });
+
+  const add = (id: string | null, n: number) => {
+    if (!id) return;
+    const current = counts.get(id);
+    if (current === undefined) return;
+    counts.set(id, current + n);
+  };
+
+  for (const group of groups) {
+    const n = group._count._all;
+    add(group.resumeId, n);
+    // Only when it differs, or a job attached to and matched against the same
+    // resume would be counted twice.
+    if (group.matchResumeId !== group.resumeId) {
+      add(group.matchResumeId, n);
+    }
+  }
+
+  return counts;
+};
 
 // Full section tree for cloning. Unlike resumeDetailInclude this includes
 // `others` and omits File/Tag joins, which a copy does not need.

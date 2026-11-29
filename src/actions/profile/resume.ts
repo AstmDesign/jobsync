@@ -3,7 +3,11 @@ import prisma from "@/lib/db";
 import { handleError } from "@/lib/utils";
 import { APP_CONSTANTS } from "@/lib/constants";
 import { resumeDetailInclude } from "@/lib/jobs/resumeDetailInclude";
-import { requireUser, resumeListSelect } from "./shared";
+import {
+  getResumeJobCounts,
+  requireUser,
+  resumeListSelect,
+} from "./shared";
 import { createResume } from "./resumeUpload";
 import { deleteFile } from "./files";
 
@@ -81,10 +85,19 @@ export const getResumeList = async (
       });
     }
 
-    const data =
+    const filtered =
       minSections > 0
         ? rawData.filter((r) => r._count.ResumeSections >= minSections)
         : rawData;
+
+    // Counted after filtering so the query only covers rows that will be
+    // rendered. jobCount spans both the attached and the matched relation —
+    // see getResumeJobCounts.
+    const jobCounts = await getResumeJobCounts(filtered.map((r) => r.id));
+    const data = filtered.map((r) => ({
+      ...r,
+      jobCount: jobCounts.get(r.id) ?? 0,
+    }));
 
     return { data, total, success: true };
   } catch (error) {
@@ -173,6 +186,27 @@ export const deleteResumeById = async (
 
     if (!resume) {
       throw new Error("Resume not found or access denied");
+    }
+
+    // Automation.resumeId is a required FK with ON DELETE RESTRICT, so SQLite
+    // would reject the delete with an opaque constraint error. Check it here
+    // instead and say what the user actually has to do about it.
+    //
+    // Jobs need no such guard: Job.resumeId and Job.matchResumeId are both
+    // ON DELETE SET NULL, so they are unlinked, never deleted.
+    const automationCount = await prisma.automation.count({
+      where: { resumeId },
+    });
+    if (automationCount > 0) {
+      throw new Error(
+        `This resume is used by ${automationCount} automation${
+          automationCount === 1 ? "" : "s"
+        }. Point ${
+          automationCount === 1 ? "it" : "them"
+        } at another resume, or delete ${
+          automationCount === 1 ? "it" : "them"
+        }, before deleting this resume.`,
+      );
     }
 
     // Delete disk file + DB record before the resume row (avoid orphan on cascade failure)

@@ -11,7 +11,6 @@ import {
 } from "@/models/automation.schema";
 import type { AutomationWithResume } from "@/models/automation.model";
 import { isRetiredBoard } from "@/models/automation.model";
-import { APP_CONSTANTS } from "@/lib/constants";
 import { syncSchedulerState } from "@/lib/scheduler";
 import { formatError } from "./shared";
 import {
@@ -63,15 +62,12 @@ export async function createAutomation(input: CreateAutomationInput): Promise<{
 
     const validated = CreateAutomationSchema.parse(input);
 
-    const count = await db.automation.count({ where: { userId: user.id } });
-    if (count >= APP_CONSTANTS.MAX_AUTOMATIONS_PER_USER) {
-      return {
-        success: false,
-        message: `Maximum of ${APP_CONSTANTS.MAX_AUTOMATIONS_PER_USER} automations allowed per user`,
-      };
-    }
-
-    // No slot-clash check: a slot may hold any number of automations, and the
+    // No per-user cap: this is a self-hosted, single-user deployment, and the
+    // scheduler already serialises automations that share a slot, so the real
+    // ceiling is wall-clock time per run slot rather than a row count.
+    //
+    // No slot-clash check either: a slot may hold any number of automations,
+    // and the
     // scheduler runs the ones sharing it serially, oldest first.
     const resumeError = await validateAutomationResume(
       validated.resumeId,

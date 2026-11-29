@@ -28,6 +28,11 @@ vi.mock("@prisma/client", () => {
     file: {
       create: vi.fn(),
     },
+    // getResumeList now derives the "Jobs" column from a groupBy over both
+    // Job.resumeId and Job.matchResumeId.
+    job: {
+      groupBy: vi.fn(),
+    },
   };
   return { PrismaClient: vi.fn(function () { return mPrismaClient; }) };
 });
@@ -192,6 +197,7 @@ describe("Default Resume Actions", () => {
     beforeEach(() => {
       (getCurrentUser as any).mockResolvedValue(mockUser);
       (prisma.resume.count as any).mockResolvedValue(3);
+      (prisma.job.groupBy as any).mockResolvedValue([]);
     });
 
     it("puts the default resume first on page 1, even if older", async () => {
@@ -270,6 +276,90 @@ describe("Default Resume Actions", () => {
           take: 25,
         }),
       );
+    });
+  });
+
+  // The "Jobs" column in the profile table read 0 for every resume whose jobs
+  // all came from automations, because automations set Job.matchResumeId and
+  // never Job.resumeId. jobCount now spans both relations.
+  describe("getResumeList job counts", () => {
+    beforeEach(() => {
+      (getCurrentUser as any).mockResolvedValue(mockUser);
+      (prisma.resume.count as any).mockResolvedValue(2);
+      (prisma.user.findUnique as any).mockResolvedValue({
+        defaultResumeId: null,
+      });
+      (prisma.resume.findMany as any).mockResolvedValue([
+        { id: "resume-1", _count: { Job: 0, ResumeSections: 3 } },
+        { id: "resume-2", _count: { Job: 0, ResumeSections: 3 } },
+      ]);
+    });
+
+    it("counts jobs matched by an automation, not just manually attached ones", async () => {
+      (prisma.job.groupBy as any).mockResolvedValue([
+        // Automation output: matched against resume-1, attached to nothing.
+        { resumeId: null, matchResumeId: "resume-1", _count: { _all: 7 } },
+        // Manually attached, never scored.
+        { resumeId: "resume-2", matchResumeId: null, _count: { _all: 2 } },
+      ]);
+
+      const result = await getResumeList(1, 25);
+
+      expect(
+        result.data.map((r: any) => [r.id, r.jobCount]),
+      ).toEqual([
+        ["resume-1", 7],
+        ["resume-2", 2],
+      ]);
+    });
+
+    it("counts a job attached to and matched against the same resume once", async () => {
+      (prisma.job.groupBy as any).mockResolvedValue([
+        { resumeId: "resume-1", matchResumeId: "resume-1", _count: { _all: 4 } },
+      ]);
+
+      const result = await getResumeList(1, 25);
+
+      expect(result.data[0].jobCount).toBe(4);
+      expect(result.data[1].jobCount).toBe(0);
+    });
+
+    it("counts a job against both resumes when they differ", async () => {
+      (prisma.job.groupBy as any).mockResolvedValue([
+        { resumeId: "resume-1", matchResumeId: "resume-2", _count: { _all: 3 } },
+      ]);
+
+      const result = await getResumeList(1, 25);
+
+      expect(result.data[0].jobCount).toBe(3);
+      expect(result.data[1].jobCount).toBe(3);
+    });
+
+    it("queries both columns for exactly the resumes it is about to render", async () => {
+      (prisma.job.groupBy as any).mockResolvedValue([]);
+
+      await getResumeList(1, 25);
+
+      expect(prisma.job.groupBy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          by: ["resumeId", "matchResumeId"],
+          where: {
+            OR: [
+              { resumeId: { in: ["resume-1", "resume-2"] } },
+              { matchResumeId: { in: ["resume-1", "resume-2"] } },
+            ],
+          },
+        }),
+      );
+    });
+
+    it("skips the count query entirely when there are no resumes", async () => {
+      (prisma.resume.findMany as any).mockResolvedValue([]);
+
+      const result = await getResumeList(1, 25);
+
+      expect(result.data).toEqual([]);
+      expect(prisma.job.groupBy).not.toHaveBeenCalled();
     });
   });
 });

@@ -131,7 +131,9 @@ const ProfileContainer = () => {
       type: "resume" as const,
       createdAt: r.createdAt!,
       updatedAt: r.updatedAt!,
-      jobCount: r._count?.Job ?? 0,
+      // Computed server-side across both the attached and the matched
+      // relation; _count.Job only covers the attached one.
+      jobCount: r.jobCount ?? 0,
       FileId: r.FileId,
       isDefault: r.id === defaultResumeId,
       sectionCount: r._count?.ResumeSections ?? 0,

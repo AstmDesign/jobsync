@@ -11,6 +11,10 @@ export interface Resume {
   FileId?: string;
   File?: File;
   reviewData?: string | null;
+  // Attached (Job.resumeId) plus matched (Job.matchResumeId), de-duplicated —
+  // computed by getResumeJobCounts and present only on list rows. _count.Job
+  // below covers the attached relation alone and under-reports.
+  jobCount?: number;
   _count?: {
     Job?: number;
     ResumeSections?: number;

@@ -18,7 +18,6 @@ export const APP_CONSTANTS = {
   // Page size for the ATS board directory (browse + typeahead). Kept here so
   // the pager and searchAtsCompanies can never disagree.
   ATS_COMPANY_PAGE_SIZE: 50,
-  MAX_AUTOMATIONS_PER_USER: 10,
   MAX_JOB_TAGS: 10,
   MIN_QUESTION_LENGTH: 5,
   MAX_QUESTION_LENGTH: 500,

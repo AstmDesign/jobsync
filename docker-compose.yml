@@ -28,7 +28,25 @@ services:
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
       - RAPIDAPI_KEY=${RAPIDAPI_KEY:-}
     volumes:
-      - ./jobsyncdb/data:/data
+      # A named volume, deliberately not a bind mount into the project
+      # directory. Two reasons, both learned the hard way:
+      #
+      # 1. Ownership. The app runs as nextjs (uid 1001) while a bind-mounted
+      #    host directory keeps its host ownership. On a filesystem that does
+      #    not store POSIX ownership — NTFS or exFAT via fuseblk, vfat, or a
+      #    network share — the entrypoint's `chown` reports success and
+      #    changes nothing, so the app can read the database but not write it.
+      #    SQLite then fails every write with SQLITE_READONLY while every read
+      #    keeps working, which looks like a healthy app that has quietly
+      #    stopped recording anything.
+      #
+      # 2. Locking. SQLite relies on POSIX advisory locks that FUSE
+      #    filesystems implement incompletely, so even with permissions forced
+      #    open a bind mount there risks SQLITE_BUSY and corruption.
+      #
+      # A named volume lives on the Docker host's own filesystem and has
+      # neither problem. See the README for backup and restore commands.
+      - jobsyncdb:/data
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
@@ -38,3 +56,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 30s
+
+volumes:
+  jobsyncdb:

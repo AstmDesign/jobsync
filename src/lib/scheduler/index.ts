@@ -8,6 +8,36 @@ import { log } from "@/lib/telemetry";
 
 let scheduledTask: ScheduledTask | null = null;
 
+// A failure that belongs to the database rather than to any one automation:
+// the file is read-only, the disk is full, or the connection is gone. These
+// are worth separating out because they fail identically for every automation
+// in the tick, and because they strike *before* runAutomation can create its
+// run row — so the usual failure path, which finalizes the run as "failed" and
+// advances nextRunAt, never gets to execute. The automation therefore stays
+// due forever and the scheduler retries the whole set on every tick.
+//
+// The practical damage is invisibility: with no run row written there is
+// nothing on the Automations page to see, so the only symptom is "it stopped
+// running" plus thousands of identical log lines. Recognising the shape lets
+// the tick give up early and say something actionable once.
+export function isDatabaseUnwritableError(error: unknown): boolean {
+  const message = (
+    error instanceof Error ? error.message : String(error)
+  ).toLowerCase();
+  return (
+    // SQLITE_READONLY (extended code 8) — permissions on the database file or
+    // its directory, or a filesystem mounted read-only.
+    message.includes("readonly database") ||
+    message.includes("attempt to write a readonly") ||
+    // SQLITE_FULL / ENOSPC.
+    message.includes("database or disk is full") ||
+    // Prisma: P1008 timeout, P1017 connection closed, P2024 pool exhausted.
+    message.includes("p1008") ||
+    message.includes("p1017") ||
+    message.includes("p2024")
+  );
+}
+
 // Several automations can now share a slot, and the loop below runs them one
 // after another. A chain can therefore outlast the tick interval, so this
 // guard keeps the next tick from starting a second chain over the top of the
@@ -131,6 +161,24 @@ async function runDueAutomations() {
           continue;
         }
         const message = error instanceof Error ? error.message : "Unknown error";
+
+        // Nothing automation-specific went wrong, so there is no point working
+        // through the remaining ones: they will fail at the same statement.
+        // Abandon the tick and say why in one line that names the fix. The
+        // next tick retries, so a transient pool timeout recovers on its own.
+        if (isDatabaseUnwritableError(error)) {
+          log.error(
+            "[Scheduler] Aborting tick - the database is not writable. No run was recorded. If JobSync runs in Docker, check that the directory bind-mounted at /data is writable by uid 1001 (the nextjs user).",
+            {
+              "automation.id": automation.id,
+              "automation.name": automation.name,
+              "scheduler.remaining": dueAutomations.length,
+              error: message,
+            },
+          );
+          return;
+        }
+
         log.error("[Scheduler] Automation failed", {
           "automation.id": automation.id,
           "automation.name": automation.name,
